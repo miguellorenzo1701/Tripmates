@@ -70,7 +70,7 @@ function CreateTrip({ onCreated }: { onCreated: (v: Viaje) => void }) {
       let grupoId: string, adminToken: string | undefined, privateJwk: JsonWebKey | undefined
       let clave: Invitacion['clave']
       if (usarServidor) {
-        const g = await createGroup(DEFAULT_API)
+        const g = await createGroup(DEFAULT_API!)
         const keys = await generateOrganizerKeys()
         grupoId = g.grupoId; adminToken = g.adminToken; privateJwk = keys.privateJwk; clave = keys.publicJwk
       } else {
