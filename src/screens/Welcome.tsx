@@ -31,6 +31,7 @@ export function Welcome({ invitacion, inviteError, hasProgress, storageOk, onSta
             ? '💾 Tus respuestas se guardan solo en este navegador de este móvil. Si cambias de móvil o borras los datos del navegador, se pierden. Nadie las ve hasta que tú envías el informe.'
             : '⚠️ Este navegador no permite guardar (¿modo incógnito?). No cierres la página hasta enviar el informe.'}
         </p>
+        <p className="note">🤖 El organizador usará un asistente de IA (Claude) para analizar las respuestas del grupo y proponer el viaje.</p>
       </div>
       <div className="stack">
         {hasProgress ? (
