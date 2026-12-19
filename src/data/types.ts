@@ -3,9 +3,11 @@
 
 /** Naturaleza de la respuesta para el análisis posterior. */
 export type QuestionKind =
-  | 'dato'         // información descriptiva (nombre, acompañantes…)
+  | 'dato'         // información de contexto (nombre, acompañantes…)
   | 'preferencia'  // puntúa, pero no excluye
   | 'restriccion'  // condición obligatoria: filtra propuestas
+  | 'decide'       // el participante decide si es obligatoria (R/P)
+  | 'revision'     // texto libre: lo revisa el organizador, el motor no lo interpreta
 
 export interface Option {
   value: string
@@ -14,18 +16,12 @@ export interface Option {
   hint?: string
 }
 
-/** Ayuda para indecisos: alternativas concretas con pros y contras. */
-export interface Alternative {
-  label: string
-  pros: string
-  cons: string
-  /** Valor que se guarda si el participante elige esta alternativa. */
-  value: AnswerValue
-}
-
-export interface IndecisionHelp {
-  intro: string
-  alternatives: Alternative[]
+/** Dilema para indecisos. Se guarda como pista, NUNCA como respuesta. */
+export interface Dilemma {
+  id: string
+  prompt: string
+  a: { label: string; pros: string; cons: string }
+  b: { label: string; pros: string; cons: string }
 }
 
 interface BaseQuestion {
@@ -33,13 +29,12 @@ interface BaseQuestion {
   title: string
   description?: string
   kind: QuestionKind
+  /** Hay que dar un valor (solo nombre y participación). */
   required?: boolean
-  /** Permite marcar "No lo tengo claro" (distinto de "Me da igual"). */
+  /** Permite "No lo sé" (por defecto sí). */
   allowUnsure?: boolean
-  help?: IndecisionHelp
-  /** Solo se muestra si devuelve true. */
+  dilemma?: Dilemma
   showIf?: (answers: Answers) => boolean
-  /** Validación cruzada con otras respuestas. Devuelve el mensaje de error. */
   validate?: (value: AnswerValue, answers: Answers) => string | null
 }
 
@@ -56,7 +51,7 @@ export interface MultiQuestion extends BaseQuestion {
   type: 'multi'
   options: Option[]
   max?: number
-  /** Opción exclusiva tipo "Me da igual" (deselecciona las demás). */
+  /** Opción exclusiva ("Me da igual", "Ninguno"): deselecciona las demás. */
   exclusive?: string
 }
 export interface NumberQuestion extends BaseQuestion {
@@ -64,57 +59,77 @@ export interface NumberQuestion extends BaseQuestion {
   unit?: string
   min: number
   max: number
-  step?: number
+  shortcuts?: number[]
   placeholder?: string
 }
-export interface MinMaxQuestion extends BaseQuestion {
-  type: 'minmax'
+export interface RangeQuestion extends BaseQuestion {
+  type: 'range'      // mínimo, ideal y máximo
   unit: string
   min: number
   max: number
+  marks?: string
 }
 export interface DateRangesQuestion extends BaseQuestion {
   type: 'dateRanges'
   addLabel: string
+  /** Pide clasificar cada periodo (perfecta / posible / condicionada). */
+  withType?: boolean
+  /** Botón para declarar explícitamente "Ninguna". */
+  noneLabel?: string
 }
 export interface ScaleQuestion extends BaseQuestion {
   type: 'scale'
   items: Option[]
 }
-export interface PriorityQuestion extends BaseQuestion {
-  type: 'priority'
+export interface RankedQuestion extends BaseQuestion {
+  type: 'ranked'
   items: Option[]
+  max: number
+}
+export interface VetoQuestion extends BaseQuestion {
+  type: 'vetoList'
+  max: number
+  placeholder?: string
 }
 
 export type Question =
-  | TextQuestion | SingleQuestion | MultiQuestion | NumberQuestion
-  | MinMaxQuestion | DateRangesQuestion | ScaleQuestion | PriorityQuestion
+  | TextQuestion | SingleQuestion | MultiQuestion | NumberQuestion | RangeQuestion
+  | DateRangesQuestion | ScaleQuestion | RankedQuestion | VetoQuestion
 
 export interface Block {
   id: string
   title: string
   emoji: string
+  intro?: string
   questions: Question[]
 }
 
-export interface DateRange { from: string; to: string }
-export type PriorityLevel = 'imprescindible' | 'negociable' | 'prescindible'
+export type TipoVentana = 'perfecta' | 'posible' | 'condicionada'
+export interface DateRange { from: string; to: string; tipo?: TipoVentana; condicion?: string }
+export interface Triple { min: number | null; ideal: number | null; max: number | null }
+export interface Veto { texto: string; excluyente: boolean }
 
 export type AnswerValue =
   | string
-  | string[]
+  | string[]                         // multi y ranked (ordenado)
   | number
-  | { min: number | null; max: number | null }
+  | Triple
   | DateRange[]
-  | Record<string, number>        // escala 1-5
-  | Record<string, PriorityLevel> // prioridades
+  | Record<string, number | 'no_lo_se'> // escala 1-5 por elemento
+  | Veto[]
 
 /**
- * Estado de cada respuesta. Regla de negocio: "No lo sé" ≠ "Me da igual",
- * y lo no respondido queda como desconocido (no se infiere).
+ * Estado de cada respuesta (reglas de negocio 4 y 5):
+ * respondida, "No lo sé" o sin responder (ausente). "Me da igual" es una
+ * opción explícita dentro de las preguntas donde tiene sentido.
  */
 export type Answer =
   | { status: 'answered'; value: AnswerValue }
-  | { status: 'unsure' }   // "No lo tengo claro"
+  | { status: 'unsure' }
 
 export type Answers = Record<string, Answer | undefined>
+
+export interface IndecisionHint {
+  dilema: string
+  eleccion: string // etiqueta elegida, 'me_da_igual' o 'abierto'
+}

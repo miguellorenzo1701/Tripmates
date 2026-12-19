@@ -1,122 +1,148 @@
-import type { Answers, Block } from './types'
+import { overlappingRanges } from '../lib/validation'
+import type { Answers, Block, DateRange } from './types'
 
 /**
- * ⚠️ CUESTIONARIO PROVISIONAL.
- * Selección de ~20 preguntas sacada de PROMPT_MAESTRO.md para poder probar el
- * flujo. El cuestionario núcleo definitivo se está acordando aparte; cuando
- * llegue, se sustituye este archivo sin tocar los componentes.
+ * Cuestionario núcleo según el BORRADOR v0.1 ("TRIPMATES · Cuestionario núcleo
+ * y modelo de datos"). 18 preguntas en 8 pantallas (se retiró la de acompañantes:
+ * el grupo son 14 amigos sin acompañantes). Los ids coinciden con los campos de
+ * `Nucleo` en ese documento.
  */
-export const QUESTIONNAIRE_VERSION = 'borrador-0.1'
+export const QUESTIONNAIRE_VERSION = 'nucleo-0.2'
 
-const num = (a: Answers, id: string): number | null => {
+const answered = (a: Answers, id: string) => a[id]?.status === 'answered'
+const val = (a: Answers, id: string) => {
   const x = a[id]
-  return x?.status === 'answered' && typeof x.value === 'number' ? x.value : null
+  return x?.status === 'answered' ? x.value : undefined
 }
+const num = (a: Answers, id: string) => {
+  const v = val(a, id)
+  return typeof v === 'number' ? v : null
+}
+/** Si dice que esta vez no puede, saltamos al final (comentarios). */
+const viene = (a: Answers) => val(a, 'participacion') !== 'no_disponible'
+
+const ME_DA_IGUAL = { value: 'me_da_igual', label: 'Me da igual', emoji: '👌' }
 
 export const BLOCKS: Block[] = [
   {
-    id: 'tu', title: 'Sobre ti', emoji: '👋',
+    id: 'tu', title: 'Tú', emoji: '👋',
     questions: [
       {
-        id: 'nombre', type: 'text', kind: 'dato', required: true,
+        id: 'nombre', type: 'text', kind: 'dato', required: true, allowUnsure: false,
         title: '¿Cómo te llamas?',
         description: 'Como te conoce el grupo. Así el organizador sabrá de quién es el informe.',
-        placeholder: 'Ej.: Laura', maxLength: 40,
+        placeholder: 'Ej.: Laura', maxLength: 30,
       },
       {
-        id: 'participacion', type: 'single', kind: 'dato', required: true,
-        title: '¿Cómo de seguro estás de venir?',
+        id: 'participacion', type: 'single', kind: 'dato', required: true, allowUnsure: false,
+        title: '¿Cómo estás con este viaje?',
         options: [
-          { value: 'confirmado', label: 'Me apunto seguro', emoji: '✅' },
-          { value: 'interesado', label: 'Me interesa mucho', emoji: '🙌' },
-          { value: 'condicionado', label: 'Depende de fechas o precio', emoji: '🤔' },
+          { value: 'confirmado', label: 'Me apunto', emoji: '✅' },
+          { value: 'condicionado', label: 'Me apetece, pero depende de algo', emoji: '🤔' },
           { value: 'indeciso', label: 'Aún no lo sé', emoji: '❔' },
+          { value: 'no_disponible', label: 'Esta vez no puedo', emoji: '🙅' },
         ],
       },
       {
-        id: 'acompanantes', type: 'number', kind: 'dato',
-        title: '¿Vendría alguien más contigo que no rellena el cuestionario?',
-        description: 'Pareja, hermano/a… Se cuentan aparte, no como participantes que han respondido. Pon 0 si vienes solo.',
-        min: 0, max: 6, step: 1, unit: 'personas',
+        id: 'condicionParticipacion', type: 'text', kind: 'dato', allowUnsure: false,
+        showIf: (a) => val(a, 'participacion') === 'condicionado',
+        title: '¿De qué depende?',
+        description: 'Una línea basta. Es opcional.',
+        placeholder: 'Ej.: de que me den las vacaciones', maxLength: 120,
       },
     ],
   },
   {
-    id: 'presupuesto', title: 'Presupuesto', emoji: '💶',
+    id: 'dinero', title: 'Dinero', emoji: '💶',
+    intro: 'Hablamos del total por persona, desde que sales de casa hasta que vuelves: transporte, alojamiento, comidas, actividades y extras.',
     questions: [
       {
-        id: 'presupuesto_ideal', type: 'number', kind: 'preferencia', allowUnsure: true,
+        id: 'presupuestoIdeal', type: 'number', kind: 'preferencia', showIf: viene,
         title: '¿Cuánto te gustaría gastar en total?',
-        description: 'Por persona y para todo el viaje (transporte, alojamiento, comidas…).',
-        min: 50, max: 10000, step: 10, unit: '€', placeholder: 'Ej.: 500',
+        min: 50, max: 10000, unit: '€', shortcuts: [300, 500, 800, 1200], placeholder: 'Ej.: 500',
+        dilemma: {
+          id: 'presupuesto-dias',
+          prompt: 'Imagina que tienes 500 €. ¿Qué preferirías?',
+          a: { label: '4 días con buen alojamiento', pros: 'Más comodidad.', cons: 'Menos días.' },
+          b: { label: '7 días con alojamiento más sencillo', pros: 'Más tiempo de viaje.', cons: 'Menos comodidad.' },
+        },
       },
       {
-        id: 'presupuesto_max', type: 'number', kind: 'restriccion', allowUnsure: true,
-        title: '¿Cuál es tu límite máximo?',
-        description: 'La cifra que NO puedes superar. Ninguna propuesta que la supere se considerará válida para ti.',
-        min: 50, max: 10000, step: 10, unit: '€', placeholder: 'Ej.: 700',
+        id: 'presupuestoMaximo', type: 'number', kind: 'decide', showIf: viene,
+        title: '¿Cuál es lo máximo que podrías gastar?',
+        min: 50, max: 10000, unit: '€', placeholder: 'Ej.: 700',
         validate: (v, a) => {
-          const ideal = num(a, 'presupuesto_ideal')
+          const ideal = num(a, 'presupuestoIdeal')
           return typeof v === 'number' && ideal !== null && v < ideal
-            ? `Tu límite (${v} €) es menor que lo que te gustaría gastar (${ideal} €). Revisa alguna de las dos cifras.`
+            ? `Tu máximo (${v} €) es menor que lo que te gustaría gastar (${ideal} €). Corrige una de las dos cifras.`
+            : null
+        },
+        dilemma: {
+          id: 'cercano-lejano',
+          prompt: '¿Qué te tira más?',
+          a: { label: 'Destino cercano y económico', pros: 'Más barato y fácil de cuadrar.', cons: 'Menos «viaje especial».' },
+          b: { label: 'Destino lejano y especial', pros: 'Experiencia más memorable.', cons: 'Más caro y más días.' },
+        },
+      },
+      {
+        id: 'presupuestoMaximoExcluyente', type: 'single', kind: 'decide', allowUnsure: false,
+        showIf: (a) => viene(a) && answered(a, 'presupuestoMaximo'),
+        title: 'Si el viaje costara más de esa cantidad, ¿irías?',
+        options: [
+          { value: 'si', label: 'No, es mi tope real', emoji: '⛔' },
+          { value: 'no', label: 'Quizá, si merece la pena', emoji: '🤝' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'fechas', title: 'Fechas', emoji: '📅',
+    questions: [
+      {
+        id: 'ventanas', type: 'dateRanges', kind: 'preferencia', showIf: viene, withType: true,
+        title: '¿Cuándo podrías viajar?',
+        description: 'Añade uno o varios periodos. Los días que no marques se consideran desconocidos, no disponibles.',
+        addLabel: 'Añadir periodo',
+      },
+      {
+        id: 'fechasImposibles', type: 'dateRanges', kind: 'restriccion', showIf: viene,
+        title: '¿Hay fechas en las que seguro que NO puedes?',
+        addLabel: 'Añadir fechas imposibles', noneLabel: 'Ninguna',
+        validate: (v, a) => {
+          const disp = val(a, 'ventanas')
+          return Array.isArray(disp) && overlappingRanges(disp as DateRange[], v as DateRange[]).length
+            ? 'Has marcado como imposibles unas fechas que antes pusiste como disponibles. Corrige cuál de las dos es la buena (puedes volver atrás).'
             : null
         },
       },
-      {
-        id: 'presupuesto_incluye', type: 'multi', kind: 'dato', required: true,
-        showIf: (a) => num(a, 'presupuesto_ideal') !== null || num(a, 'presupuesto_max') !== null,
-        title: '¿Qué incluye la cifra que has puesto?',
-        description: 'Es clave para no comparar presupuestos que cubren cosas distintas.',
-        options: [
-          { value: 'transporte', label: 'Ida y vuelta', emoji: '✈️' },
-          { value: 'alojamiento', label: 'Alojamiento', emoji: '🏨' },
-          { value: 'comidas', label: 'Comidas y bebidas', emoji: '🍽️' },
-          { value: 'actividades', label: 'Actividades y entradas', emoji: '🎟️' },
-          { value: 'transporte_local', label: 'Transporte en destino', emoji: '🚕' },
-          { value: 'extras', label: 'Extras e imprevistos', emoji: '🧾' },
-        ],
-      },
     ],
   },
   {
-    id: 'fechas', title: 'Fechas y duración', emoji: '📅',
+    id: 'duracion', title: 'Duración', emoji: '🌙',
     questions: [
       {
-        id: 'fechas_disponibles', type: 'dateRanges', kind: 'preferencia', allowUnsure: true,
-        title: '¿Cuándo podrías viajar?',
-        description: 'Añade uno o varios periodos en los que estás disponible.',
-        addLabel: 'Añadir periodo disponible',
-      },
-      {
-        id: 'fechas_imposibles', type: 'dateRanges', kind: 'restriccion',
-        title: '¿Hay fechas en las que NO puedes de ninguna manera?',
-        description: 'Exámenes, trabajo, bodas… Si no hay ninguna, sigue adelante.',
-        addLabel: 'Añadir fechas imposibles',
-      },
-      {
-        id: 'duracion_ideal', type: 'single', kind: 'preferencia', allowUnsure: true,
-        title: '¿Qué duración te apetece?',
-        options: [
-          { value: 'escapada', label: 'Escapada', hint: '2-3 días', emoji: '⚡' },
-          { value: 'finde_largo', label: 'Fin de semana largo', hint: '3-4 días', emoji: '🗓️' },
-          { value: 'intermedio', label: 'Viaje intermedio', hint: '5-7 días', emoji: '🧳' },
-          { value: 'largo', label: 'Vacaciones largas', hint: '8-10 días', emoji: '🌴' },
-          { value: 'extendido', label: 'Más de 10 días', emoji: '🌍' },
-          { value: 'me_da_igual', label: 'Me da igual, cualquiera me va bien', emoji: '👌' },
-        ],
-        help: {
-          intro: 'Piensa en qué te pesa más: los días libres o el dinero.',
-          alternatives: [
-            { label: 'Escapada corta', pros: 'Más barata y fácil de cuadrar con todos.', cons: 'Se aprovecha menos un destino lejano.', value: 'finde_largo' },
-            { label: 'Una semana', pros: 'Da tiempo a descansar y hacer de todo.', cons: 'Más cara y más difícil coincidir en fechas.', value: 'intermedio' },
-          ],
+        id: 'noches', type: 'range', kind: 'decide', showIf: viene,
+        title: '¿Cuántas noches te gustaría?',
+        description: 'Mínimo, ideal y máximo. Escapada 2–3 · puente 3–4 · semana 5–7 · largas 8–10.',
+        unit: 'noches', min: 1, max: 15,
+        dilemma: {
+          id: 'actividades-tiempo-libre',
+          prompt: '¿Qué prefieres?',
+          a: { label: 'Más días, más tranquilo', pros: 'Tiempo libre y descanso.', cons: 'Más caro y más difícil cuadrar fechas.' },
+          b: { label: 'Menos días, más aprovechados', pros: 'Más barato y fácil de organizar.', cons: 'Ritmo más intenso.' },
         },
       },
       {
-        id: 'duracion_limites', type: 'minmax', kind: 'restriccion', allowUnsure: true,
-        title: '¿Cuántos días como mínimo y como máximo?',
-        description: 'Fuera de este rango no podrías venir. Deja en blanco el lado que no te limite.',
-        unit: 'días', min: 1, max: 30,
+        id: 'nochesExcluyente', type: 'single', kind: 'decide', allowUnsure: false,
+        showIf: (a) => {
+          const v = val(a, 'noches') as { max: number | null } | undefined
+          return viene(a) && !!v && v.max !== null
+        },
+        title: 'Si el viaje durara más de tu máximo, ¿podrías?',
+        options: [
+          { value: 'si', label: 'No, no puedo más días', emoji: '⛔' },
+          { value: 'no', label: 'Sí, si hace falta', emoji: '🤝' },
+        ],
       },
     ],
   },
@@ -124,51 +150,57 @@ export const BLOCKS: Block[] = [
     id: 'destino', title: 'Destino y tipo de viaje', emoji: '🗺️',
     questions: [
       {
-        id: 'tipos_viaje', type: 'multi', kind: 'preferencia', allowUnsure: true, max: 3,
+        id: 'tiposViaje', type: 'multi', kind: 'preferencia', showIf: viene, max: 3, exclusive: 'me_da_igual',
         title: '¿Qué tipo de viaje te apetece?',
         description: 'Elige hasta 3.',
-        exclusive: 'me_da_igual',
         options: [
-          { value: 'playa', label: 'Playa y sol', emoji: '🏖️' },
+          { value: 'playa', label: 'Playa', emoji: '🏖️' },
           { value: 'fiesta', label: 'Fiesta', emoji: '🎉' },
-          { value: 'ciudad', label: 'Ciudad y cultura', emoji: '🏛️' },
-          { value: 'naturaleza', label: 'Naturaleza y montaña', emoji: '🏔️' },
+          { value: 'ciudad', label: 'Ciudad y monumentos', emoji: '🏛️' },
+          { value: 'naturaleza', label: 'Naturaleza', emoji: '🏔️' },
           { value: 'aventura', label: 'Aventura', emoji: '🧗' },
           { value: 'gastronomia', label: 'Gastronomía', emoji: '🥘' },
           { value: 'relax', label: 'Relax', emoji: '🧘' },
+          { value: 'parques', label: 'Parques temáticos', emoji: '🎢' },
           { value: 'road_trip', label: 'Road trip', emoji: '🚗' },
-          { value: 'me_da_igual', label: 'Me da igual', emoji: '👌' },
+          ME_DA_IGUAL,
         ],
-        help: {
-          intro: 'Si dudas, quédate con lo que más te apetecería contar a la vuelta.',
-          alternatives: [
-            { label: 'Playa y fiesta', pros: 'Ambiente, sol y noches largas.', cons: 'Poco descanso y temporada alta más cara.', value: ['playa', 'fiesta'] },
-            { label: 'Ciudad y gastronomía', pros: 'Mucho que ver, buena en cualquier época.', cons: 'Más caminar y menos desconexión.', value: ['ciudad', 'gastronomia'] },
-            { label: 'Naturaleza y relax', pros: 'Desconexión total, suele ser más barato.', cons: 'Menos vida nocturna.', value: ['naturaleza', 'relax'] },
-          ],
+        dilemma: {
+          id: 'playa-turismo',
+          prompt: 'Si tuvieras que elegir…',
+          a: { label: 'Playa y fiesta', pros: 'Sol, ambiente y noches largas.', cons: 'Poco descanso; en temporada alta, caro.' },
+          b: { label: 'Turismo y gastronomía', pros: 'Mucho que ver, buena en cualquier época.', cons: 'Más caminar, menos desconexión.' },
         },
       },
       {
-        id: 'regiones', type: 'multi', kind: 'preferencia', allowUnsure: true,
-        title: '¿Por dónde te gustaría ir?',
-        exclusive: 'me_da_igual',
+        id: 'regiones', type: 'multi', kind: 'preferencia', showIf: viene, exclusive: 'me_da_igual',
+        title: '¿Por dónde te apetece?',
+        description: 'Elegir una zona no descarta las demás.',
         options: [
           { value: 'espana', label: 'España', emoji: '🇪🇸' },
           { value: 'portugal', label: 'Portugal', emoji: '🇵🇹' },
-          { value: 'francia_italia', label: 'Francia / Italia', emoji: '🇮🇹' },
+          { value: 'francia', label: 'Francia', emoji: '🇫🇷' },
+          { value: 'italia', label: 'Italia', emoji: '🇮🇹' },
           { value: 'europa_central', label: 'Europa central', emoji: '🏰' },
           { value: 'europa_este', label: 'Europa del este', emoji: '🗿' },
-          { value: 'islas', label: 'Islas mediterráneas', emoji: '🏝️' },
-          { value: 'norte', label: 'Norte de Europa', emoji: '❄️' },
+          { value: 'islas_mediterraneo', label: 'Islas mediterráneas', emoji: '🏝️' },
+          { value: 'norte_europa', label: 'Norte de Europa', emoji: '❄️' },
+          { value: 'tropical', label: 'Destino tropical', emoji: '🌴' },
           { value: 'fuera_europa', label: 'Fuera de Europa', emoji: '🌎' },
-          { value: 'me_da_igual', label: 'Me da igual', emoji: '👌' },
+          ME_DA_IGUAL,
         ],
+        dilemma: {
+          id: 'temporada',
+          prompt: '¿Qué prefieres?',
+          a: { label: 'Temporada baja, más barato', pros: 'Precios bajos y menos gente.', cons: 'Peor clima o cosas cerradas.' },
+          b: { label: 'Mejor clima pagando más', pros: 'Aprovechas el destino al máximo.', cons: 'Más caro y más masificado.' },
+        },
       },
       {
-        id: 'destinos_descartados', type: 'text', kind: 'restriccion',
-        title: '¿Algún sitio al que NO irías?',
-        description: 'Solo lo que de verdad no aceptarías. Que te guste más otro sitio no significa descartar este.',
-        placeholder: 'Ej.: Ibiza, cualquier sitio con más de 4 h de vuelo', maxLength: 140,
+        id: 'destinosVetados', type: 'vetoList', kind: 'decide', showIf: viene, max: 5,
+        title: '¿Hay algún sitio al que no irías?',
+        description: 'Para cada uno, di si es un «nunca» o solo un «prefiero que no». Si no hay ninguno, salta la pregunta.',
+        placeholder: 'Ej.: Ibiza',
       },
     ],
   },
@@ -176,105 +208,113 @@ export const BLOCKS: Block[] = [
     id: 'logistica', title: 'Transporte y alojamiento', emoji: '🧳',
     questions: [
       {
-        id: 'ciudad_salida', type: 'text', kind: 'dato',
-        title: '¿Desde dónde saldrías?',
+        id: 'ciudadSalida', type: 'text', kind: 'dato', showIf: viene,
+        title: '¿Desde qué ciudad saldrías?',
         placeholder: 'Ej.: Madrid', maxLength: 60,
       },
       {
-        id: 'transporte', type: 'multi', kind: 'preferencia', allowUnsure: true,
-        title: '¿Cómo te parecería bien ir?',
-        exclusive: 'me_da_igual',
+        id: 'transportesRechazados', type: 'multi', kind: 'restriccion', showIf: viene, exclusive: 'ninguno',
+        title: '¿Hay algún medio de transporte que no aceptes?',
+        description: 'Lo que marques aquí se tratará como condición obligatoria.',
         options: [
           { value: 'avion', label: 'Avión', emoji: '✈️' },
-          { value: 'tren', label: 'Tren', emoji: '🚆' },
           { value: 'coche', label: 'Coche', emoji: '🚗' },
+          { value: 'tren', label: 'Tren', emoji: '🚆' },
           { value: 'autobus', label: 'Autobús', emoji: '🚌' },
-          { value: 'ferry', label: 'Ferry', emoji: '⛴️' },
-          { value: 'me_da_igual', label: 'Me da igual', emoji: '👌' },
+          { value: 'barco', label: 'Barco / ferry', emoji: '⛴️' },
+          { value: 'ninguno', label: 'Ninguno, acepto todos', emoji: '👍' },
         ],
       },
       {
-        id: 'alojamiento', type: 'multi', kind: 'preferencia', allowUnsure: true,
-        title: '¿Qué alojamiento prefieres?',
-        exclusive: 'me_da_igual',
+        id: 'dormirMinimo', type: 'single', kind: 'decide', showIf: viene,
+        title: 'Para dormir, lo mínimo que necesito es…',
         options: [
-          { value: 'hotel', label: 'Hotel', emoji: '🏨' },
-          { value: 'apartamento', label: 'Apartamento / casa', emoji: '🏠' },
-          { value: 'hostal', label: 'Hostal / albergue', emoji: '🛏️' },
-          { value: 'camping', label: 'Camping', emoji: '⛺' },
-          { value: 'me_da_igual', label: 'Me da igual', emoji: '👌' },
+          { value: 'comparto_cama', label: 'Compartir cama no me importa', emoji: '🛌' },
+          { value: 'comparto_habitacion', label: 'Compartir habitación, cada uno en su cama', emoji: '🛏️' },
+          { value: 'habitacion_propia', label: 'Habitación para mí (o mi pareja)', emoji: '🚪' },
         ],
-        help: {
-          intro: 'La gran diferencia suele ser precio frente a intimidad.',
-          alternatives: [
-            { label: 'Apartamento compartido', pros: 'Más barato, cocina y zonas comunes para el grupo.', cons: 'Menos intimidad y hay que repartir tareas.', value: ['apartamento'] },
-            { label: 'Hotel', pros: 'Comodidad, limpieza y cada uno a su aire.', cons: 'Más caro y menos vida en grupo.', value: ['hotel'] },
-          ],
+      },
+      {
+        id: 'dormirExcluyente', type: 'single', kind: 'decide', allowUnsure: false,
+        showIf: (a) => viene(a) && answered(a, 'dormirMinimo'),
+        title: '¿Es imprescindible?',
+        options: [
+          { value: 'si', label: 'Sí, es imprescindible', emoji: '⛔' },
+          { value: 'no', label: 'Lo prefiero, pero me adapto', emoji: '🤝' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'estilo', title: 'Estilo', emoji: '🎯',
+    questions: [
+      {
+        id: 'intereses', type: 'scale', kind: 'preferencia', showIf: viene, allowUnsure: false,
+        title: '¿Cuánto te apetece…?',
+        description: '1 = poco, 5 = muchísimo. Un 1 no es un veto. Usa «?» si no lo sabes.',
+        items: [
+          { value: 'fiesta', label: 'Fiesta', emoji: '🍹' },
+          { value: 'cultura', label: 'Cultura', emoji: '🏛️' },
+          { value: 'playa', label: 'Playa y agua', emoji: '🌊' },
+          { value: 'naturaleza', label: 'Naturaleza y aventura', emoji: '🥾' },
+          { value: 'gastronomia', label: 'Gastronomía', emoji: '🍤' },
+          { value: 'relax', label: 'Relax', emoji: '😴' },
+        ],
+      },
+      {
+        id: 'ritmo', type: 'single', kind: 'preferencia', showIf: viene,
+        title: '¿Qué ritmo prefieres?',
+        options: [
+          { value: 'tranquilo', label: 'Tranquilo', hint: 'Pocas cosas al día, mucho tiempo libre', emoji: '🐢' },
+          { value: 'equilibrado', label: 'Equilibrado', hint: 'Algún plan fijo y tiempo libre', emoji: '⚖️' },
+          { value: 'intenso', label: 'Intenso', hint: 'Aprovechar cada hora', emoji: '⚡' },
+        ],
+        dilemma: {
+          id: 'planificar-improvisar',
+          prompt: '¿Cómo te gusta viajar?',
+          a: { label: 'Todo planificado', pros: 'Se aprovecha mejor y sin sorpresas.', cons: 'Menos flexibilidad.' },
+          b: { label: 'Improvisando', pros: 'Libertad y planes espontáneos.', cons: 'Se pierde tiempo decidiendo.' },
         },
       },
-      {
-        id: 'compartir_habitacion', type: 'single', kind: 'restriccion',
-        title: '¿Compartirías habitación?',
-        options: [
-          { value: 'si_cama', label: 'Sí, incluso cama', emoji: '🛌' },
-          { value: 'si_sin_cama', label: 'Sí, pero en camas separadas', emoji: '🛏️' },
-          { value: 'no', label: 'No, necesito habitación propia', emoji: '🚪' },
-          { value: 'me_da_igual', label: 'Me da igual', emoji: '👌' },
-        ],
-      },
     ],
   },
   {
-    id: 'actividades', title: 'Actividades', emoji: '🎯',
+    id: 'prioridades', title: 'Prioridades y cierre', emoji: '⭐',
     questions: [
       {
-        id: 'interes_actividades', type: 'scale', kind: 'preferencia',
-        title: '¿Cuánto te interesa cada cosa?',
-        description: '1 = nada, 5 = muchísimo. Puedes dejar alguna sin valorar.',
+        id: 'prioridades', type: 'ranked', kind: 'preferencia', showIf: viene, max: 3,
+        title: 'Elige y ordena lo que más te importa',
+        description: 'Toca hasta 3, en orden: el primero que toques es el más importante.',
         items: [
-          { value: 'fiesta', label: 'Fiesta, bares y discotecas', emoji: '🍹' },
-          { value: 'cultura', label: 'Museos y monumentos', emoji: '🏛️' },
-          { value: 'playa', label: 'Playa y actividades acuáticas', emoji: '🌊' },
-          { value: 'naturaleza', label: 'Excursiones y naturaleza', emoji: '🥾' },
-          { value: 'gastronomia', label: 'Comer bien y compras', emoji: '🍤' },
-          { value: 'relax', label: 'Relax y descanso', emoji: '😴' },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'prioridades', title: 'Prioridades', emoji: '⭐',
-    questions: [
-      {
-        id: 'prioridades', type: 'priority', kind: 'preferencia',
-        title: '¿Qué es imprescindible para ti?',
-        description: 'Clasifica cada cosa. "Imprescindible" se tratará como condición; úsalo con cuidado.',
-        items: [
-          { value: 'precio', label: 'Que sea barato', emoji: '💸' },
-          { value: 'destino', label: 'Un destino concreto', emoji: '📍' },
-          { value: 'fechas', label: 'Mis fechas preferidas', emoji: '📅' },
+          { value: 'precio', label: 'Precio', emoji: '💸' },
+          { value: 'fechas', label: 'Fechas', emoji: '📅' },
+          { value: 'destino', label: 'Destino', emoji: '📍' },
+          { value: 'duracion', label: 'Duración', emoji: '🌙' },
           { value: 'alojamiento', label: 'Buen alojamiento', emoji: '🛎️' },
-          { value: 'fiesta', label: 'Fiesta', emoji: '🎉' },
-          { value: 'descanso', label: 'Descanso', emoji: '🧘' },
           { value: 'transporte', label: 'Transporte cómodo', emoji: '💺' },
+          { value: 'fiesta', label: 'Fiesta', emoji: '🎉' },
+          { value: 'playa', label: 'Playa', emoji: '🏖️' },
+          { value: 'cultura', label: 'Cultura', emoji: '🏛️' },
+          { value: 'gastronomia', label: 'Gastronomía', emoji: '🥘' },
+          { value: 'actividades', label: 'Actividades', emoji: '🎟️' },
+          { value: 'descanso', label: 'Descanso', emoji: '🧘' },
         ],
       },
       {
-        id: 'restricciones', type: 'longtext', kind: 'restriccion',
-        title: '¿Alguna limitación que debamos tener en cuenta?',
-        description: 'Trabajo, movilidad, alimentación… Solo lo que quieras contar: el organizador lo leerá.',
-        placeholder: 'Ej.: no puedo coger más de 3 días libres seguidos', maxLength: 400,
+        id: 'innegociables', type: 'text', kind: 'revision', showIf: viene, allowUnsure: false,
+        title: '¿Hay algo innegociable que no te hayamos preguntado?',
+        description: 'Lo leerá el organizador. La app no lo interpreta sola.',
+        placeholder: 'Opcional', maxLength: 200,
       },
       {
-        id: 'comentarios', type: 'longtext', kind: 'dato',
-        title: '¿Algo más para que estés realmente a gusto en el viaje?',
-        placeholder: 'Escribe lo que quieras (opcional)', maxLength: 600,
+        id: 'comentarios', type: 'longtext', kind: 'dato', allowUnsure: false,
+        title: '¿Algo más que debamos saber para que estés a gusto?',
+        placeholder: 'Opcional', maxLength: 500,
       },
     ],
   },
 ]
 
-/** Preguntas visibles en orden, teniendo en cuenta las condiciones. */
 export function visibleQuestions(answers: Answers) {
   return BLOCKS.flatMap((block) =>
     block.questions

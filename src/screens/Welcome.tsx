@@ -11,13 +11,13 @@ export function Welcome({ hasProgress, storageOk, onStart, onResume, onReset }: 
       <div className="card intro">
         <h1>Cuéntanos tu viaje ideal</h1>
         <ul className="steps">
-          <li>⏱️ Unos 5 minutos, una pregunta cada vez.</li>
-          <li>🤷 Puedes saltar lo opcional o decir «No lo tengo claro».</li>
+          <li>⏱️ Unos 5 minutos, 8 pantallas cortas.</li>
+          <li>🤷 Puedes saltar preguntas o decir «No lo sé».</li>
           <li>📲 Al final envías tu informe al organizador por WhatsApp.</li>
         </ul>
         <p className="note">
           {storageOk
-            ? '💾 Tus respuestas se guardan solo en este móvil mientras respondes. Nadie las ve hasta que tú envías el informe.'
+            ? '💾 Tus respuestas se guardan solo en este navegador de este móvil. Si cambias de móvil o borras los datos del navegador, se pierden. Nadie las ve hasta que tú envías el informe.'
             : '⚠️ Este navegador no permite guardar (¿modo incógnito?). No cierres la página hasta enviar el informe.'}
         </p>
       </div>
@@ -31,7 +31,7 @@ export function Welcome({ hasProgress, storageOk, onStart, onResume, onReset }: 
           <button type="button" className="btn primary" onClick={onStart}>Empezar</button>
         )}
       </div>
-      <p className="draft-note">Versión de prueba · cuestionario provisional</p>
+      <p className="draft-note">Versión de prueba · cuestionario núcleo v0.2</p>
     </main>
   )
 }

@@ -1,34 +1,35 @@
-import { useState } from 'react'
-import type { AnswerValue, IndecisionHelp } from '../data/types'
+import type { Dilemma, IndecisionHint } from '../data/types'
 
-/** Ayuda para indecisos: alternativas concretas, sin presionar. */
-export function HelpPanel({ help, onPick, onLeaveOpen }: {
-  help: IndecisionHelp
-  onPick: (v: AnswerValue) => void
-  onLeaveOpen: () => void
+/**
+ * Ayuda para indecisos. La elección se guarda como PISTA para el organizador,
+ * nunca como respuesta a la pregunta (no se infiere nada).
+ */
+export function HelpPanel({ dilemma, hint, onHint }: {
+  dilemma: Dilemma
+  hint: IndecisionHint | undefined
+  onHint: (h: IndecisionHint | undefined) => void
 }) {
-  const [open, setOpen] = useState(false)
-  if (!open)
-    return <button type="button" className="link help-toggle" onClick={() => setOpen(true)}>🤔 ¿Dudas? Te ayudo a decidir</button>
+  const pick = (eleccion: string) =>
+    onHint(hint?.eleccion === eleccion ? undefined : { dilema: dilemma.prompt, eleccion })
+  const opt = (o: Dilemma['a']) => {
+    const on = hint?.eleccion === o.label
+    return (
+      <button type="button" aria-pressed={on} className={`alt${on ? ' on' : ''}`} onClick={() => pick(o.label)}>
+        <strong>{o.label}</strong>
+        <span className="pros">👍 {o.pros}</span>
+        <span className="cons">👎 {o.cons}</span>
+      </button>
+    )
+  }
   return (
-    <div className="help card">
-      <p className="help-intro">{help.intro}</p>
-      {help.alternatives.map((alt) => (
-        <div key={alt.label} className="alt">
-          <strong>{alt.label}</strong>
-          <div className="pros">👍 {alt.pros}</div>
-          <div className="cons">👎 {alt.cons}</div>
-          <button type="button" className="btn small" onClick={() => { onPick(alt.value); setOpen(false) }}>
-            Me quedo con esta
-          </button>
-        </div>
-      ))}
+    <div className="help card" role="group" aria-label="Ayuda para decidir">
+      <p className="help-intro">🤔 Sin prisa. Quizá te ayude esto: {dilemma.prompt}</p>
+      <div className="alts">{opt(dilemma.a)}{opt(dilemma.b)}</div>
       <div className="help-actions">
-        <button type="button" className="link" onClick={() => { onLeaveOpen(); setOpen(false) }}>
-          Prefiero dejarlo abierto
-        </button>
-        <button type="button" className="link" onClick={() => setOpen(false)}>Cerrar</button>
+        <button type="button" className={`chip${hint?.eleccion === 'me_da_igual' ? ' on' : ''}`} onClick={() => pick('me_da_igual')}>Me da igual, las dos me valen</button>
+        <button type="button" className={`chip${hint?.eleccion === 'abierto' ? ' on' : ''}`} onClick={() => pick('abierto')}>Prefiero dejarlo abierto</button>
       </div>
+      <p className="note">Tu respuesta a la pregunta seguirá siendo «No lo sé». Esto solo es una pista para el organizador.</p>
     </div>
   )
 }

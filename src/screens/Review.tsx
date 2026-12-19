@@ -20,7 +20,7 @@ export function Review({ answers, onEdit, onBack, onFinish }: {
   return (
     <main className="screen">
       <h1>Revisa tus respuestas</h1>
-      <p className="desc">Toca cualquier respuesta para cambiarla.{pending > 0 && ` Tienes ${pending} sin responder: no pasa nada, el organizador las verá como desconocidas.`}</p>
+      <p className="desc">Toca cualquier respuesta para cambiarla.{pending > 0 && ` Tienes ${pending} sin responder: no pasa nada, el organizador las verá como «sin responder».`}</p>
       {errors.length > 0 && (
         <p className="error" role="alert">Hay {errors.length} respuesta(s) que corregir antes de generar el informe. Están marcadas en rojo.</p>
       )}

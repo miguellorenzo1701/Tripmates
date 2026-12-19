@@ -1,6 +1,5 @@
-import { useMemo, useState } from 'react'
-import type { Answers } from '../data/types'
-import { fullReport, humanSummary, whatsappUrl } from '../lib/report'
+import { useEffect, useState } from 'react'
+import { fullMessage, whatsappUrl } from '../lib/report'
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -25,33 +24,50 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export function Report({ answers, onBack, onReset }: { answers: Answers; onBack: () => void; onReset: () => void }) {
-  const report = useMemo(() => fullReport(answers), [answers])
-  const summary = useMemo(() => humanSummary(answers), [answers])
+export function Report({ name, summary, makeCode, revision, onBack, onReset }: {
+  name: string
+  summary: string
+  makeCode: () => Promise<{ code: string; json: string }>
+  revision: number
+  onBack: () => void
+  onReset: () => void
+}) {
+  const [code, setCode] = useState<{ code: string; json: string } | null>(null)
+  const [codeError, setCodeError] = useState<string | null>(null)
   const [status, setStatus] = useState<{ ok: boolean; msg: string } | null>(null)
   const [confirmReset, setConfirmReset] = useState(false)
   const canShare = typeof navigator.share === 'function'
-  const name = answers.nombre?.status === 'answered' ? String(answers.nombre.value).trim() : 'participante'
+
+  useEffect(() => {
+    let alive = true
+    makeCode().then((c) => alive && setCode(c)).catch((e: Error) => alive && setCodeError(e.message))
+    return () => { alive = false }
+  }, [makeCode])
+
+  const message = code ? fullMessage(summary, code.code) : null
 
   const copy = async () => {
-    const ok = await copyText(report)
+    if (!message) return
+    const ok = await copyText(message)
     setStatus(ok
-      ? { ok: true, msg: '✅ Informe copiado. Pégalo en el chat con el organizador.' }
-      : { ok: false, msg: 'No se ha podido copiar automáticamente. Mantén pulsado el texto de abajo y cópialo a mano.' })
+      ? { ok: true, msg: '✅ Copiado. Pégalo en el chat con el organizador.' }
+      : { ok: false, msg: 'No se ha podido copiar automáticamente. Abre «Ver el mensaje completo», mantén pulsado el texto y cópialo a mano.' })
   }
   const share = async () => {
     try {
-      await navigator.share({ title: `TRIPMATES · ${name}`, text: report })
+      await navigator.share({ title: `TRIPMATES · ${name}`, text: message! })
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') setStatus({ ok: false, msg: 'No se ha podido abrir el menú de compartir. Usa «Copiar informe».' })
+      if ((e as Error).name !== 'AbortError') setStatus({ ok: false, msg: 'No se ha podido abrir el menú de compartir. Usa «Copiar».' })
     }
   }
   const download = () => {
-    const blob = new Blob([report], { type: 'text/plain;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
+    if (!code) return
+    const [, , control] = code.code.split('.')
+    const file = JSON.stringify({ formato: 'TM1', control, informe: JSON.parse(code.json) }, null, 2)
+    const url = URL.createObjectURL(new Blob([file], { type: 'application/json' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = `tripmates-${name.toLowerCase().replace(/[^a-z0-9áéíóúñü]+/gi, '-')}.txt`
+    link.download = `${name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-') || 'participante'}.tripmates.json`
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
@@ -64,25 +80,34 @@ export function Report({ answers, onBack, onReset }: { answers: Answers; onBack:
         <p>Envía este informe al organizador del viaje para que podamos comparar las preferencias de todo el grupo.</p>
       </div>
 
-      <div className="stack">
-        <a className="btn whatsapp" href={whatsappUrl(report)} target="_blank" rel="noopener noreferrer">
-          Enviar por WhatsApp
-        </a>
-        <p className="hint">Se abrirá WhatsApp con el mensaje ya escrito. Elige al organizador (o el grupo) y pulsa enviar. Nosotros no lo enviamos por ti.</p>
-        {canShare && <button type="button" className="btn ghost" onClick={share}>Compartir por otra app…</button>}
-        <button type="button" className="btn ghost" onClick={copy}>Copiar informe</button>
-        <button type="button" className="btn ghost" onClick={download}>Descargar como archivo .txt</button>
-        {status && <p className={status.ok ? 'ok' : 'error'} role="status">{status.msg}</p>}
-      </div>
+      {codeError && <p className="error" role="alert">{codeError}</p>}
+      {!code && !codeError && <p className="hint">Preparando tu informe…</p>}
 
-      <h2>Vista previa</h2>
+      {message && (
+        <div className="stack">
+          <a className="btn whatsapp" href={whatsappUrl(message)} target="_blank" rel="noopener noreferrer">
+            Enviar por WhatsApp
+          </a>
+          <p className="hint">Se abre WhatsApp con el mensaje escrito. Elige al organizador o el grupo y pulsa enviar: la app no lo envía por ti.</p>
+          {canShare && <button type="button" className="btn ghost" onClick={share}>Compartir con otra app…</button>}
+          <button type="button" className="btn ghost" onClick={copy}>Copiar mensaje</button>
+          <button type="button" className="btn ghost" onClick={download}>Descargar copia (.json)</button>
+          {status && <p className={status.ok ? 'ok' : 'error'} role="status">{status.msg}</p>}
+          <p className="hint">Si cambias algo después, vuelve aquí y reenvíalo: el organizador se quedará con la versión más reciente (esta es la n.º {revision}).</p>
+        </div>
+      )}
+
+      <h2>Así lo verá el organizador</h2>
       <pre className="preview card">{summary}</pre>
-      <details className="card raw">
-        <summary>Ver el mensaje completo (con los datos para el organizador)</summary>
-        <pre className="preview">{report}</pre>
-      </details>
+      {message && (
+        <details className="card raw">
+          <summary>Ver el mensaje completo (con el código)</summary>
+          <pre className="preview">{message}</pre>
+          <p className="hint">{message.length.toLocaleString('es-ES')} caracteres.</p>
+        </details>
+      )}
 
-      <nav className="bottom-nav">
+      <nav className="bottom-nav single">
         <button type="button" className="btn ghost" onClick={onBack}>Editar respuestas</button>
       </nav>
 
