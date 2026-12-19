@@ -2,12 +2,20 @@
 
 export const DEFAULT_API: string | undefined = import.meta.env.VITE_API_URL || undefined
 
+const TIMEOUT_MS = 15000
+
 async function call<T>(url: string, init: RequestInit): Promise<T> {
   let res: Response
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS)
   try {
-    res = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json', ...(init.headers ?? {}) } })
-  } catch {
-    throw new Error('No hay conexión con el servidor. Comprueba tu conexión o usa WhatsApp.')
+    res = await fetch(url, { ...init, signal: ctrl.signal, headers: { 'Content-Type': 'application/json', ...(init.headers ?? {}) } })
+  } catch (e) {
+    throw new Error((e as Error).name === 'AbortError'
+      ? 'El servidor no responde. Puede que tu conexión (o tu operador) esté bloqueando el acceso. Prueba con otra red, por ejemplo los datos del móvil, o usa WhatsApp.'
+      : 'No hay conexión con el servidor. Comprueba tu conexión o usa WhatsApp.')
+  } finally {
+    clearTimeout(timer)
   }
   const body = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error((body as { error?: string }).error ?? `Error del servidor (${res.status})`)
