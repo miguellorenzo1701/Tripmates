@@ -257,6 +257,7 @@ function Panel({ viaje, onChange }: { viaje: Viaje; onChange: (v: Viaje | undefi
         {inv.minAsistentes && <p className={cuentan >= inv.minAsistentes ? 'ok' : 'hint'}>{cuentan >= inv.minAsistentes ? `✅ Ya llegáis al mínimo de ${inv.minAsistentes}.` : `Hacen falta al menos ${inv.minAsistentes} para que el viaje salga.`}</p>}
         {msg && <p className={msg.ok ? 'ok' : 'error'} role="status">{msg.text}</p>}
         {lista.length === 0 && <p className="hint">Todavía no ha llegado ninguna respuesta.</p>}
+        {inv.servidor && <p className="hint">Una respuesta recién enviada puede tardar hasta 1 minuto en aparecer al pulsar «Actualizar».</p>}
 
         {lista.map((r) => {
           const n = r.informe.nucleo
