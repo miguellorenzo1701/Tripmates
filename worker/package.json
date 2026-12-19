@@ -1,7 +1,7 @@
 {
   "name": "tripmates-api",
   "version": "1.0.0",
-  "description": "Servidor de TRIPMATES (Cloudflare Worker + D1). Guarda informes cifrados.",
+  "description": "Servidor de TRIPMATES (Cloudflare Worker + KV). Guarda informes cifrados.",
   "scripts": {
     "dev": "wrangler dev --local",
     "typecheck": "tsc -p .",

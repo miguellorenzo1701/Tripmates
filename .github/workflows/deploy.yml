@@ -43,8 +43,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           npm ci
-          # Crea la base de datos la primera vez (si ya existe, no pasa nada)
-          npx wrangler d1 create tripmates || true
           npx wrangler deploy | tee deploy.log
           URL=$(grep -oE 'https://[A-Za-z0-9.-]+\.workers\.dev' deploy.log | head -1)
           if [ -z "$URL" ]; then echo "::error::No se ha encontrado la dirección del servidor en la salida de wrangler"; exit 1; fi

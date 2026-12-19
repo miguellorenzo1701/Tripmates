@@ -11,35 +11,24 @@
  */
 
 interface Env {
-  DB: D1Database
+  KV: KVNamespace
   ALLOWED_ORIGINS: string
 }
+
+/*
+ * Almacenamiento en Workers KV (incluido en la plantilla de token "Edit Cloudflare Workers"):
+ *   g:<grupoId>              → { adminHash, creado }
+ *   i:<grupoId>:<informeId>  → { revision, cifrado, recibido }
+ * KV es "eventualmente consistente": un informe nuevo puede tardar hasta ~1 minuto
+ * en aparecer en el listado del organizador.
+ */
+interface Grupo { adminHash: string; creado: string }
+interface Guardado { revision: number; cifrado: string; recibido: string }
 
 const MAX_BODY = 32 * 1024          // 32 KB por informe cifrado (un informe real ocupa ~2-4 KB)
 const MAX_INFORMES_POR_GRUPO = 60   // 14 amigos con margen
 const ID_RE = /^[A-Za-z0-9_-]{16,64}$/
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-
-let schemaReady = false
-async function ensureSchema(db: D1Database) {
-  if (schemaReady) return
-  await db.batch([
-    db.prepare(`CREATE TABLE IF NOT EXISTS grupos (
-      id TEXT PRIMARY KEY,
-      admin_hash TEXT NOT NULL,
-      creado TEXT NOT NULL
-    )`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS informes (
-      grupo_id TEXT NOT NULL,
-      informe_id TEXT NOT NULL,
-      revision INTEGER NOT NULL,
-      cifrado TEXT NOT NULL,
-      recibido TEXT NOT NULL,
-      PRIMARY KEY (grupo_id, informe_id)
-    )`),
-  ])
-  schemaReady = true
-}
 
 function b64url(bytes: Uint8Array) {
   let s = ''
@@ -94,8 +83,8 @@ async function isAdmin(req: Request, env: Env, grupoId: string) {
   const auth = req.headers.get('Authorization') ?? ''
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : ''
   if (!token) return false
-  const row = await env.DB.prepare('SELECT admin_hash FROM grupos WHERE id = ?').bind(grupoId).first<{ admin_hash: string }>()
-  return !!row && sameString(row.admin_hash, await sha256(token))
+  const g = await env.KV.get<Grupo>(`g:${grupoId}`, 'json')
+  return !!g && sameString(g.adminHash, await sha256(token))
 }
 
 export default {
@@ -108,30 +97,33 @@ export default {
       if (parts[0] !== 'api') return error(req, env, 404, 'No encontrado')
       if (parts[1] === 'salud' && req.method === 'GET') return json(req, env, 200, { ok: true })
 
-      await ensureSchema(env.DB)
-
       // POST /api/grupos
       if (parts[1] === 'grupos' && parts.length === 2 && req.method === 'POST') {
         const grupoId = randomId(12)
         const adminToken = randomId(24)
-        await env.DB.prepare('INSERT INTO grupos (id, admin_hash, creado) VALUES (?, ?, ?)')
-          .bind(grupoId, await sha256(adminToken), new Date().toISOString()).run()
+        const g: Grupo = { adminHash: await sha256(adminToken), creado: new Date().toISOString() }
+        await env.KV.put(`g:${grupoId}`, JSON.stringify(g))
         return json(req, env, 201, { grupoId, adminToken })
       }
 
       if (parts[1] === 'grupos' && parts[3] === 'informes') {
         const grupoId = parts[2]
         if (!ID_RE.test(grupoId)) return error(req, env, 400, 'Identificador de grupo no válido')
-        const existe = await env.DB.prepare('SELECT 1 FROM grupos WHERE id = ?').bind(grupoId).first()
+        const existe = await env.KV.get(`g:${grupoId}`)
         if (!existe) return error(req, env, 404, 'Este viaje no existe en el servidor')
 
         // GET /api/grupos/:g/informes (organizador)
         if (parts.length === 4 && req.method === 'GET') {
           if (!(await isAdmin(req, env, grupoId))) return error(req, env, 401, 'Clave de organizador incorrecta')
-          const { results } = await env.DB.prepare(
-            'SELECT informe_id AS informeId, revision, cifrado, recibido FROM informes WHERE grupo_id = ? ORDER BY recibido',
-          ).bind(grupoId).all()
-          return json(req, env, 200, { informes: results })
+          const prefix = `i:${grupoId}:`
+          const { keys } = await env.KV.list({ prefix, limit: MAX_INFORMES_POR_GRUPO })
+          const informes = []
+          for (const k of keys) {
+            const v = await env.KV.get<Guardado>(k.name, 'json')
+            if (v) informes.push({ informeId: k.name.slice(prefix.length), ...v })
+          }
+          informes.sort((a, b) => a.recibido.localeCompare(b.recibido))
+          return json(req, env, 200, { informes })
         }
 
         // PUT /api/grupos/:g/informes/:id (participante)
@@ -145,19 +137,17 @@ export default {
           if (!Number.isInteger(revision) || (revision as number) < 1 || typeof cifrado !== 'string' || !cifrado.startsWith('TE1.'))
             return error(req, env, 400, 'Informe mal formado')
 
-          const previo = await env.DB.prepare('SELECT revision FROM informes WHERE grupo_id = ? AND informe_id = ?')
-            .bind(grupoId, informeId).first<{ revision: number }>()
+          const key = `i:${grupoId}:${informeId}`
+          const previo = await env.KV.get<Guardado>(key, 'json')
           if (previo && previo.revision > (revision as number))
             return error(req, env, 409, `El servidor ya tiene una versión más reciente (n.º ${previo.revision})`)
           if (!previo) {
-            const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM informes WHERE grupo_id = ?').bind(grupoId).first<{ n: number }>()
-            if ((n?.n ?? 0) >= MAX_INFORMES_POR_GRUPO) return error(req, env, 429, 'Este viaje ya tiene demasiados informes')
+            const { keys } = await env.KV.list({ prefix: `i:${grupoId}:`, limit: MAX_INFORMES_POR_GRUPO })
+            if (keys.length >= MAX_INFORMES_POR_GRUPO) return error(req, env, 429, 'Este viaje ya tiene demasiados informes')
           }
           const recibido = new Date().toISOString()
-          await env.DB.prepare(
-            `INSERT INTO informes (grupo_id, informe_id, revision, cifrado, recibido) VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT (grupo_id, informe_id) DO UPDATE SET revision = excluded.revision, cifrado = excluded.cifrado, recibido = excluded.recibido`,
-          ).bind(grupoId, informeId, revision, cifrado, recibido).run()
+          const nuevo: Guardado = { revision: revision as number, cifrado, recibido }
+          await env.KV.put(key, JSON.stringify(nuevo))
           return json(req, env, 200, { ok: true, revision, recibido })
         }
       }

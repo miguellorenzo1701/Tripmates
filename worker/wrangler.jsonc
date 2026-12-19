@@ -1,12 +1,12 @@
 {
-  // Servidor de TRIPMATES: guarda informes CIFRADOS. No puede leerlos.
+  // Servidor de TRIPMATES: guarda informes CIFRADOS en Workers KV. No puede leerlos.
   "name": "tripmates-api",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
-  "d1_databases": [
-    // Sin database_id: Wrangler crea la base de datos en el primer despliegue.
-    { "binding": "DB", "database_name": "tripmates" }
+  "kv_namespaces": [
+    // Sin id: Wrangler crea el espacio KV en el primer despliegue.
+    { "binding": "KV" }
   ],
   "vars": {
     "ALLOWED_ORIGINS": "https://miguellorenzo1701.github.io,http://localhost:5173,http://localhost:4173"

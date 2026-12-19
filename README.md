@@ -20,7 +20,7 @@ informe al organizador por WhatsApp.
 
 - **Invitación del organizador** (`#organizador`): crea el viaje (periodo, 3–6
   destinos candidatos, mínimo de asistentes) y genera el enlace `#g=TI1…`.
-- **Envío directo con servidor** (Cloudflare Worker + D1, carpeta `worker/`):
+- **Envío directo con servidor** (Cloudflare Worker + KV, carpeta `worker/`):
   el informe se cifra en el móvil (ECDH P-256 + AES-GCM) con la clave pública
   del organizador. El servidor solo guarda texto cifrado (`TE1.…`).
 - **Panel mínimo del organizador**: recibe y descifra respuestas, importa las
@@ -49,7 +49,7 @@ los componentes. El formato de exportación está en `src/lib/report.ts`.
 Cada cambio en la rama `main` se publica solo (`.github/workflows/deploy.yml`):
 
 1. Si existen los secretos `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID`
-   en GitHub, se publica el servidor (`worker/`) y se crea la base de datos D1.
+   en GitHub, se publica el servidor (`worker/`) y se crea el almacenamiento KV.
 2. Se compila la web con la dirección del servidor y se publica en GitHub Pages.
 
 Sin esos secretos, la web funciona igual pero las respuestas solo llegan por
