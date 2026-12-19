@@ -40,7 +40,7 @@ export const BLOCKS: Block[] = [
           { value: 'confirmado', label: 'Me apunto', emoji: '✅' },
           { value: 'condicionado', label: 'Me apetece, pero depende de algo', emoji: '🤔' },
           { value: 'indeciso', label: 'Aún no lo sé', emoji: '❔' },
-          { value: 'no_disponible', label: 'Esta vez no puedo', emoji: '🙅' },
+          { value: 'no_disponible', label: 'Esta vez me quedo fuera', hint: 'Puedes cambiarlo más tarde y reenviar el informe', emoji: '🙅' },
         ],
       },
       {
