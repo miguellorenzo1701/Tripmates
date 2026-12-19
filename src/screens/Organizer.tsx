@@ -59,14 +59,17 @@ function CreateTrip({ onCreated }: { onCreated: (v: Viaje) => void }) {
     return null
   }
 
-  const crear = async () => {
+  const [offerOffline, setOfferOffline] = useState(false)
+
+  const crear = async (sinServidor = false) => {
     const err = validar()
     if (err) { setError(err); return }
-    setBusy(true); setError(null)
+    setBusy(true); setError(null); setOfferOffline(false)
+    const usarServidor = !!DEFAULT_API && !sinServidor
     try {
       let grupoId: string, adminToken: string | undefined, privateJwk: JsonWebKey | undefined
       let clave: Invitacion['clave']
-      if (DEFAULT_API) {
+      if (usarServidor) {
         const g = await createGroup(DEFAULT_API)
         const keys = await generateOrganizerKeys()
         grupoId = g.grupoId; adminToken = g.adminToken; privateJwk = keys.privateJwk; clave = keys.publicJwk
@@ -79,12 +82,13 @@ function CreateTrip({ onCreated }: { onCreated: (v: Viaje) => void }) {
         ...(desde && hasta ? { horizonte: { desde, hasta } } : {}),
         candidatos: lista,
         ...(minAsistentes ? { minAsistentes: Number(minAsistentes) } : {}),
-        ...(DEFAULT_API && clave ? { servidor: DEFAULT_API, clave } : {}),
+        ...(usarServidor && clave ? { servidor: DEFAULT_API, clave } : {}),
       }
       const codigo = await encodeInvitation(invitacion)
       onCreated({ invitacion, codigo, adminToken, privateJwk, recibidos: {}, excluidos: {}, copiaHecha: !privateJwk })
     } catch (e) {
       setError((e as Error).message)
+      if (usarServidor) setOfferOffline(true)
     } finally {
       setBusy(false)
     }
@@ -126,7 +130,13 @@ function CreateTrip({ onCreated }: { onCreated: (v: Viaje) => void }) {
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="stack">
-        <button type="button" className="btn primary big" onClick={crear} disabled={busy}>{busy ? 'Creando…' : 'Crear viaje y enlace'}</button>
+        <button type="button" className="btn primary big" onClick={() => crear()} disabled={busy}>{busy ? 'Creando…' : 'Crear viaje y enlace'}</button>
+        {offerOffline && (
+          <>
+            <button type="button" className="btn ghost" onClick={() => crear(true)} disabled={busy}>Crear el viaje solo con WhatsApp</button>
+            <p className="hint">Las respuestas te llegarán por WhatsApp y las pegarás en este panel. El enlace sirve igual para el periodo y los destinos.</p>
+          </>
+        )}
         <label className="btn ghost file">Restaurar desde copia de seguridad
           <input type="file" accept="application/json,.json" onChange={(e) => e.target.files?.[0] && restaurar(e.target.files[0])} />
         </label>
