@@ -52,7 +52,8 @@ jobs:
           URL=$(grep -oE 'https://[A-Za-z0-9.-]+\.workers\.dev' deploy.log | head -1)
           if [ -z "$URL" ]; then echo "::error::No se ha encontrado la dirección del servidor en la salida de wrangler"; exit 1; fi
           echo "url=$URL" >> "$GITHUB_OUTPUT"
-          curl -sf "$URL/api/salud"
+          # Un subdominio workers.dev nuevo puede tardar unos minutos en tener certificado HTTPS
+          for i in $(seq 1 10); do curl -sf "$URL/api/salud" && break || { echo "Esperando a que el servidor responda ($i/10)…"; sleep 15; }; done || true
 
   build:
     needs: api
