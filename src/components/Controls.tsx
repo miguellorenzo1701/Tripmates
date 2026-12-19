@@ -149,15 +149,17 @@ export function DateRangesControl({ q, value, onChange }: Props<DateRangesQuesti
   const ranges = (value as DateRange[] | undefined) ?? []
   const none = Array.isArray(value) && value.length === 0
   const today = new Date().toISOString().slice(0, 10)
+  const minD = q.minDate && q.minDate > today ? q.minDate : today
+  const maxD = q.maxDate
   const update = (i: number, patch: Partial<DateRange>) =>
     onChange(ranges.map((r, j) => (j === i ? { ...r, ...patch } : r)))
   return (
     <div className="ranges">
       {ranges.map((r, i) => (
         <div key={i} className="range card">
-          <label>Desde<input className="input" type="date" min={today} value={r.from}
+          <label>Desde<input className="input" type="date" min={minD} max={maxD} value={r.from}
             onChange={(e) => update(i, { from: e.target.value, to: r.to && r.to < e.target.value ? e.target.value : r.to })} /></label>
-          <label>Hasta<input className="input" type="date" min={r.from || today} value={r.to}
+          <label>Hasta<input className="input" type="date" min={r.from || minD} max={maxD} value={r.to}
             onChange={(e) => update(i, { to: e.target.value })} /></label>
           {q.withType && (
             <div className="segmented full" role="radiogroup" aria-label="¿Cómo te viene este periodo?">

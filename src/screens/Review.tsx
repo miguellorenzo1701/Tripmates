@@ -1,16 +1,18 @@
 import type { Answers } from '../data/types'
+import type { QuestionContext } from '../data/questionnaire'
 import { visibleQuestions } from '../data/questionnaire'
 import { KindBadge } from '../components/KindBadge'
 import { formatAnswer } from '../lib/report'
 import { validateAnswer } from '../lib/validation'
 
-export function Review({ answers, onEdit, onBack, onFinish }: {
+export function Review({ answers, ctx, onEdit, onBack, onFinish }: {
   answers: Answers
+  ctx?: QuestionContext
   onEdit: (index: number) => void
   onBack: () => void
   onFinish: () => void
 }) {
-  const items = visibleQuestions(answers)
+  const items = visibleQuestions(answers, ctx)
   const errors = items
     .map((x, i) => ({ i, err: validateAnswer(x.question, answers[x.question.id], answers) }))
     .filter((x) => x.err)

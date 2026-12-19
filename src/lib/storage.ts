@@ -1,4 +1,5 @@
 import type { Answers, IndecisionHint } from '../data/types'
+import type { Invitacion } from './invite'
 
 /**
  * Guardado automático en ESTE navegador (localStorage).
@@ -21,6 +22,9 @@ export interface SavedState {
   answers: Answers
   hints: Record<string, IndecisionHint>
   meta: Meta
+  invitacion?: Invitacion
+  /** Último envío confirmado por el servidor. */
+  enviado?: { revision: number; recibido: string }
   step: number
   screen: 'welcome' | 'questions' | 'review' | 'report'
   updatedAt: string

@@ -3,6 +3,7 @@ import type {
   Answer, Answers, AnswerValue, DateRange, IndecisionHint, Question, Triple, Veto,
 } from '../data/types'
 import { isFilled } from './validation'
+import { EnvelopeError, decodeEnvelope, encodeEnvelope } from './envelope'
 
 /* ───────────── Texto legible de cada respuesta (pantalla de revisión) ───────────── */
 
@@ -12,7 +13,9 @@ const fmtDate = (iso: string) => {
 }
 const TIPO_LABEL = { perfecta: 'perfecto', posible: 'puedo', condicionada: 'con condiciones' } as const
 const label = (q: Question, x: string) =>
-  ('options' in q ? q.options : 'items' in q ? q.items : []).find((o) => o.value === x)?.label ?? x
+  x.startsWith('cand:') ? x.slice(5)
+    : x === 'otro' ? 'Otro sitio'
+    : ('options' in q ? q.options : 'items' in q ? q.items : []).find((o) => o.value === x)?.label ?? x
 
 export function formatAnswer(q: Question, a: Answer | undefined): string {
   if (a?.status === 'unsure') return 'No lo sé'
@@ -82,7 +85,7 @@ const text = (answers: Answers, visible: Set<string>, id: string) => {
   return visible.has(id) && a?.status === 'answered' && typeof a.value === 'string' && a.value.trim() ? a.value.trim() : undefined
 }
 
-export function buildInforme(answers: Answers, meta: ReportMeta, hints: IndecisionHint[]) {
+export function buildInforme(answers: Answers, meta: ReportMeta, hints: IndecisionHint[], grupoId?: string) {
   const visible = new Set(visibleQuestions(answers).map((x) => x.question.id))
   const intereses = (findQ('intereses') as { items: { value: string }[] }).items
   const intMap = answers.intereses?.status === 'answered' ? (answers.intereses.value as Record<string, number | 'no_lo_se'>) : {}
@@ -119,6 +122,7 @@ export function buildInforme(answers: Answers, meta: ReportMeta, hints: Indecisi
     revision: meta.revision,
     creadoEn: meta.creadoEn,
     actualizadoEn: meta.actualizadoEn,
+    ...(grupoId ? { grupoId } : {}),
     app: `${APP_VERSION}/${QUESTIONNAIRE_VERSION}`,
     nucleo,
     opcional: {},
@@ -127,33 +131,29 @@ export function buildInforme(answers: Answers, meta: ReportMeta, hints: Indecisi
   }
 }
 
-/* ───────────── Sobre TM1: JSON → deflate-raw → base64url → control SHA-256 ───────────── */
+/* ───────────── Sobre TM1 (ver envelope.ts) ───────────── */
 
-function b64url(bytes: Uint8Array): string {
-  let bin = ''
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i])
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-}
+export type Informe = ReturnType<typeof buildInforme>
 
-async function deflateRaw(data: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([data as BlobPart]).stream().pipeThrough(new CompressionStream('deflate-raw'))
-  return new Uint8Array(await new Response(stream).arrayBuffer())
-}
+export const encodeTM1 = (informe: Informe) => encodeEnvelope('TM1', informe)
 
-/** Lanza un error si el navegador no soporta compresión o Web Crypto. */
-export async function encodeTM1(informe: unknown): Promise<string> {
-  if (typeof CompressionStream === 'undefined' || !crypto?.subtle)
-    throw new Error('Este navegador no puede generar el código. Actualízalo o prueba con Chrome o Safari recientes.')
-  const json = new TextEncoder().encode(JSON.stringify(informe))
-  const datos = b64url(await deflateRaw(json))
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(datos)))
-  const control = b64url(hash).slice(0, 12)
-  return `TM1.${datos}.${control}`
+/** Decodifica y valida un informe (pegado de WhatsApp o descifrado del servidor). */
+export async function decodeTM1(text: string): Promise<{ informe: Informe; avisos: string[] }> {
+  const inf = await decodeEnvelope<Informe>('TM1', text, 'el informe')
+  if (inf?.schema !== 'tripmates.informe') throw new EnvelopeError('Esto no es un informe de TRIPMATES.')
+  if (inf.version > 1) throw new EnvelopeError('El informe es de una versión más nueva de la app. Recarga la página.')
+  if (typeof inf.id !== 'string' || typeof inf.nucleo?.nombre !== 'string' || !Number.isInteger(inf.revision))
+    throw new EnvelopeError('El informe está incompleto.')
+  const avisos: string[] = []
+  const n = inf.nucleo
+  if (n.presupuestoIdeal?.estado === 'respondida' && n.presupuestoMaximo?.estado === 'respondida' && n.presupuestoMaximo.valor.valor < n.presupuestoIdeal.valor)
+    avisos.push('Su máximo es menor que su ideal.')
+  if (!n.nombre.trim()) avisos.push('No tiene nombre.')
+  return { informe: inf, avisos }
 }
 
 /* ───────────── Mensaje para WhatsApp ───────────── */
 
-type Informe = ReturnType<typeof buildInforme>
 const r2s = <T,>(r: Respuesta<T>, f: (v: T) => string) =>
   r.estado === 'respondida' ? f(r.valor) : r.estado === 'me_da_igual' ? 'me da igual' : r.estado === 'no_lo_se' ? 'no lo sé' : '—'
 const lbl = (qid: string, v: string) => label(findQ(qid), v)

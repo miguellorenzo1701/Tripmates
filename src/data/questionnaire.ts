@@ -1,5 +1,5 @@
 import { overlappingRanges } from '../lib/validation'
-import type { Answers, Block, DateRange } from './types'
+import type { Answers, Block, DateRange, Question } from './types'
 
 /**
  * Cuestionario núcleo según el BORRADOR v0.1 ("TRIPMATES · Cuestionario núcleo
@@ -315,11 +315,44 @@ export const BLOCKS: Block[] = [
   },
 ]
 
-export function visibleQuestions(answers: Answers) {
+/** Datos de la invitación que cambian el cuestionario. */
+export interface QuestionContext {
+  horizonte?: { desde: string; hasta: string }
+  candidatos?: string[]
+}
+
+const fmt = (iso: string) => iso.split('-').reverse().join('/')
+
+/** Ajusta una pregunta a la invitación del organizador (horizonte y destinos candidatos). */
+function adapt(q: Question, ctx?: QuestionContext): Question {
+  if (!ctx) return q
+  if (q.type === 'dateRanges' && ctx.horizonte) {
+    const { desde, hasta } = ctx.horizonte
+    return {
+      ...q, minDate: desde, maxDate: hasta,
+      description: `${q.description ? q.description + ' ' : ''}El organizador ha fijado el periodo del ${fmt(desde)} al ${fmt(hasta)}.`,
+    }
+  }
+  if (q.id === 'regiones' && q.type === 'multi' && ctx.candidatos && ctx.candidatos.length > 0) {
+    return {
+      ...q,
+      title: '¿Qué destinos te apetecen?',
+      description: 'Los ha propuesto el organizador. Puedes elegir varios; elegir uno no descarta los demás.',
+      options: [
+        ...ctx.candidatos.map((c) => ({ value: `cand:${c}`, label: c, emoji: '📍' })),
+        { value: 'otro', label: 'Otro sitio', emoji: '🌍' },
+        ME_DA_IGUAL,
+      ],
+    }
+  }
+  return q
+}
+
+export function visibleQuestions(answers: Answers, ctx?: QuestionContext) {
   return BLOCKS.flatMap((block) =>
     block.questions
       .filter((q) => !q.showIf || q.showIf(answers))
-      .map((q) => ({ block, question: q })),
+      .map((q) => ({ block, question: adapt(q, ctx) })),
   )
 }
 

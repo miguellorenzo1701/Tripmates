@@ -31,7 +31,7 @@ h2 { font-size: 1.05rem; margin: 1.4rem 0 .5rem; }
   position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
   gap: .5rem; padding: .7rem 1rem; background: var(--navy); color: #fff;
 }
-.brand { background: none; border: 0; color: #fff; font-weight: 800; letter-spacing: .04em; font-size: 1.05rem; padding: 0; }
+.brand { background: none; border: 0; color: #fff; text-decoration: none; font-weight: 800; letter-spacing: .04em; font-size: 1.05rem; padding: 0; }
 .brand span, .logo span { color: var(--orange); }
 .save-state { font-size: .75rem; opacity: .9; text-align: right; }
 .save-state.bad { color: #ffd2b0; }
@@ -190,3 +190,25 @@ textarea.input { resize: vertical; }
 .veto .link { align-self: flex-start; }
 .add-row { display: grid; grid-template-columns: 1fr auto; gap: .5rem; }
 .bottom-nav.single { grid-template-columns: 1fr; }
+.btn.big { min-height: 58px; font-size: 1.1rem; }
+.btn.whatsapp.secondary { background: #fff; border-color: #25d366; color: #0b3d1f; }
+.invite-banner { display: flex; flex-direction: column; gap: .25rem; margin-bottom: 1rem; border-color: #b7cdfb; background: #f6f9ff; }
+.invite-banner strong { font-size: 1.15rem; }
+.invite-banner .badge { align-self: flex-start; }
+.draft-note a { color: var(--electric); font-weight: 600; }
+/* Organizador */
+.form { display: flex; flex-direction: column; gap: .9rem; }
+.form label, .form legend { display: flex; flex-direction: column; gap: .35rem; font-weight: 600; font-size: .9rem; color: var(--navy); }
+fieldset { border: 0; padding: 0; margin: 0; }
+.file { position: relative; overflow: hidden; }
+.file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.mt0 { margin-top: 0; }
+section { margin: 1rem 0; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.small-ghost { min-height: 40px; font-size: .9rem; padding: .4rem .8rem; }
+.person { margin-bottom: .6rem; display: flex; flex-direction: column; gap: .3rem; background: #fff; }
+.person.excluded { opacity: .6; background: var(--surface); }
+.person-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.row.left { justify-content: flex-start; gap: 1.2rem; }
+.card.inner { background: var(--surface); }
+.warn strong { display: block; margin-bottom: .2rem; }

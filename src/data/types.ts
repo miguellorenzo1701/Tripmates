@@ -76,6 +76,9 @@ export interface DateRangesQuestion extends BaseQuestion {
   withType?: boolean
   /** Botón para declarar explícitamente "Ninguna". */
   noneLabel?: string
+  /** Límites del horizonte del viaje (si lo fijó el organizador). */
+  minDate?: string
+  maxDate?: string
 }
 export interface ScaleQuestion extends BaseQuestion {
   type: 'scale'

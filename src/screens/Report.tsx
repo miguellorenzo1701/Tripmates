@@ -24,8 +24,12 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export function Report({ name, summary, makeCode, revision, onBack, onReset }: {
+export function Report({ name, summary, makeCode, revision, canSend, onSend, enviado, organizador, onBack, onReset }: {
   name: string
+  canSend: boolean
+  onSend: () => Promise<void>
+  enviado?: { revision: number; recibido: string }
+  organizador?: string
   summary: string
   makeCode: () => Promise<{ code: string; json: string }>
   revision: number
@@ -37,6 +41,14 @@ export function Report({ name, summary, makeCode, revision, onBack, onReset }: {
   const [status, setStatus] = useState<{ ok: boolean; msg: string } | null>(null)
   const [confirmReset, setConfirmReset] = useState(false)
   const canShare = typeof navigator.share === 'function'
+  const [sending, setSending] = useState(false)
+  const [sendError, setSendError] = useState<string | null>(null)
+  const sentNow = enviado?.revision === revision
+  const send = async () => {
+    setSending(true); setSendError(null)
+    try { await onSend() } catch (e) { setSendError((e as Error).message) } finally { setSending(false) }
+  }
+  const hhmm = (iso: string) => new Date(iso).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
   useEffect(() => {
     let alive = true
@@ -80,12 +92,30 @@ export function Report({ name, summary, makeCode, revision, onBack, onReset }: {
         <p>Envía este informe al organizador del viaje para que podamos comparar las preferencias de todo el grupo.</p>
       </div>
 
+      {canSend && (
+        <div className="stack">
+          {sentNow ? (
+            <p className="ok" role="status">✅ Enviado a {organizador ?? 'el organizador'} el {hhmm(enviado!.recibido)} (versión n.º {enviado!.revision}). Si cambias algo, vuelve aquí y envíalo otra vez.</p>
+          ) : (
+            <>
+              {enviado && <p className="warn" role="status">Tienes cambios sin enviar. La última versión que recibió {organizador ?? 'el organizador'} es la n.º {enviado.revision}.</p>}
+              <button type="button" className="btn primary big" onClick={send} disabled={sending}>
+                {sending ? 'Enviando…' : `Enviar a ${organizador ?? 'el organizador'}`}
+              </button>
+              <p className="hint">Tus respuestas viajan cifradas: solo {organizador ?? 'el organizador'} puede leerlas.</p>
+            </>
+          )}
+          {sendError && <p className="error" role="alert">No se ha podido enviar: {sendError} Puedes usar WhatsApp como respaldo.</p>}
+          <h2>¿Problemas? Envíalo por WhatsApp</h2>
+        </div>
+      )}
+
       {codeError && <p className="error" role="alert">{codeError}</p>}
       {!code && !codeError && <p className="hint">Preparando tu informe…</p>}
 
       {message && (
         <div className="stack">
-          <a className="btn whatsapp" href={whatsappUrl(message)} target="_blank" rel="noopener noreferrer">
+          <a className={`btn whatsapp${canSend ? ' secondary' : ''}`} href={whatsappUrl(message)} target="_blank" rel="noopener noreferrer">
             Enviar por WhatsApp
           </a>
           <p className="hint">Se abre WhatsApp con el mensaje escrito. Elige al organizador o el grupo y pulsa enviar: la app no lo envía por ti.</p>

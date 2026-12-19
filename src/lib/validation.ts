@@ -51,6 +51,8 @@ export function validateAnswer(q: Question, a: Answer | undefined, all: Answers)
       for (const r of ranges) {
         if (!r.from || !r.to) return 'Completa la fecha de inicio y de fin de cada periodo, o quítalo.'
         if (r.from > r.to) return 'En algún periodo la fecha de fin es anterior a la de inicio.'
+        if ((q.minDate && r.from < q.minDate) || (q.maxDate && r.to > q.maxDate))
+          return 'Algún periodo se sale de las fechas que ha fijado el organizador.'
       }
       const sorted = [...ranges].sort((x, y) => x.from.localeCompare(y.from))
       for (let i = 1; i < sorted.length; i++)

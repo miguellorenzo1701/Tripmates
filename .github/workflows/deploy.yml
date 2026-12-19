@@ -1,5 +1,7 @@
-# Publica la app en GitHub Pages cada vez que se sube un cambio a "main".
-name: Publicar en GitHub Pages
+# Publica TRIPMATES cada vez que se sube un cambio a "main":
+#  1. El servidor (Cloudflare Worker) si existen los secretos CLOUDFLARE_API_TOKEN y CLOUDFLARE_ACCOUNT_ID.
+#  2. La web en GitHub Pages, apuntando a ese servidor. Sin secretos, la web funciona solo con WhatsApp.
+name: Publicar TRIPMATES
 
 on:
   push:
@@ -16,7 +18,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  api:
+    runs-on: ubuntu-latest
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -n "$CF_TOKEN" ]; then echo "enabled=true" >> "$GITHUB_OUTPUT"; else echo "::notice::Sin secretos de Cloudflare: se publica la web sin servidor."; fi
+      - if: steps.check.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - if: steps.check.outputs.enabled == 'true'
+        id: deploy
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npm ci
+          # Crea la base de datos la primera vez (si ya existe, no pasa nada)
+          npx wrangler d1 create tripmates || true
+          npx wrangler deploy | tee deploy.log
+          URL=$(grep -oE 'https://[A-Za-z0-9.-]+\.workers\.dev' deploy.log | head -1)
+          if [ -z "$URL" ]; then echo "::error::No se ha encontrado la dirección del servidor en la salida de wrangler"; exit 1; fi
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          curl -sf "$URL/api/salud"
+
   build:
+    needs: api
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,6 +62,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        env:
+          VITE_API_URL: ${{ needs.api.outputs.url }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
